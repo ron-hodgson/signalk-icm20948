@@ -15,6 +15,14 @@
   "signalk-plugin-enabled-by-default": false,
   "license": "GPL-3.0-or-later",
   "author": "Ron Hodgson",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ron-hodgson/signalk-icm20948.git"
+  },
+  "homepage": "https://github.com/ron-hodgson/signalk-icm20948#readme",
+  "bugs": {
+    "url": "https://github.com/ron-hodgson/signalk-icm20948/issues"
+  },
   "contributors": [
     "Sean D'Epagnier (pypilot IMU code)"
   ],

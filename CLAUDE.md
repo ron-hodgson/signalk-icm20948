@@ -51,7 +51,7 @@ index.js (SignalK plugin, Node)  --spawn-->  python -u -m icm_imu  (cwd = app.ge
 
 ## Project status (handoff for a restart)
 
-Created 2026-12-11. Git repository (branch `main`) since 2026-12-13, local only, with no remote.
+Created 2026-12-11. Git repository (branch `main`) since 2026-12-13, public on GitHub at https://github.com/ron-hodgson/signalk-icm20948 (remote `origin`). Not yet published to npm.
 
 Verified:
 - All 12 Python tests pass in a venv, including the stdin/stdout protocol round trip.
