@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tgz
+__pycache__/
+*.pyc
+.pytest_cache/
+# written at runtime into the working directory when the service is run by hand
+icm20948-state.json
+RTIMULib.ini

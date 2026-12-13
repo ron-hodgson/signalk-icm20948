@@ -1,0 +1,4 @@
+numpy
+scipy
+# RTIMULib2 with ICM-20948 support (pypilot fork):
+RTIMULib @ git+https://github.com/pypilot/RTIMULib2@master#subdirectory=Linux/python

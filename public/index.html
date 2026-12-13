@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICM-20948 IMU</title>
+<link rel="icon" href="icon.svg">
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d2330; --muted: #667085; --line: #dde1e7;
+    --accent: #1f6feb; --accent-text: #fff; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+    --btn: #eef1f5; --btn-hover: #e2e6ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218; --card: #181c24; --text: #e6e9ef; --muted: #9aa3b2; --line: #2a303b;
+      --accent: #4c8dff; --accent-text: #0b0e13; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+      --btn: #232934; --btn-hover: #2d3441;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .banner { border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; display: none; }
+  .banner.show { display: block; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .banner.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .live { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .metric .label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+  .metric .value { font-size: 1.7rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .metric .unit { font-size: .9rem; color: var(--muted); font-weight: 400; margin-left: 2px; }
+  .meta { margin-top: 12px; color: var(--muted); font-size: .88rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--btn); color: var(--text);
+    border-radius: 7px; padding: 7px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--btn-hover); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  .cal { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .cal h3 { margin: 0 0 8px; font-size: .98rem; display: flex; justify-content: space-between; align-items: center; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: .9rem; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .pill { font-size: .75rem; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .pill.muted { background: var(--btn); color: var(--muted); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .log { font: .8rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+    white-space: pre-wrap; margin-top: 8px; max-height: 5.5em; overflow: auto; }
+  label.switch { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .help { color: var(--muted); font-size: .88rem; margin: 0; }
+  .faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 14px 0; }
+  .face { border: 1px solid var(--line); border-radius: 8px; padding: 10px 4px; text-align: center; }
+  .face .axis { font-weight: 700; font-size: 1.05rem; }
+  .face .state { font-size: .75rem; color: var(--muted); }
+  .face.done { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+  .face.done .state { color: var(--ok); }
+  .face.now { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bars { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; font-size: .85rem; }
+  .bar { height: 8px; background: var(--btn); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
+  .bar.met > div { background: var(--ok); }
+  .result { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--btn); }
+  .result.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .result.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  .result.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .steps { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: .9rem; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 8px; font-size: .9rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: .95; }
+  @media (max-width: 640px) {
+    .live { grid-template-columns: repeat(2, 1fr); }
+    .faces { grid-template-columns: repeat(3, 1fr); }
+    .cal { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>ICM-20948 IMU</h1>
+  <p class="sub" id="imuName">Connecting…</p>
+
+  <div class="banner bad" id="error"></div>
+  <div class="banner warn" id="warning"></div>
+
+  <section class="card">
+    <div class="live">
+      <div class="metric"><div class="label">Heading (mag)</div><div class="value"><span id="heading">–</span><span class="unit">°</span></div></div>
+      <div class="metric"><div class="label">Roll</div><div class="value"><span id="roll">–</span><span class="unit">°</span></div></div>
+      <div class="metric"><div class="label">Pitch</div><div class="value"><span id="pitch">–</span><span class="unit">°</span></div></div>
+      <div class="metric"><div class="label">Rate of turn</div><div class="value"><span id="rot">–</span><span class="unit">°/s</span></div></div>
+    </div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <section class="card">
+    <h2>Level</h2>
+    <p class="help">Corrects for the HAT not being mounted exactly level. With the boat sitting level and still
+      (at the dock, calm water), press <b>Level now</b>. Roll and pitch should then read close to 0°.</p>
+    <dl style="margin-top:12px">
+      <dt>Mounting correction</dt><dd id="levelState">–</dd>
+    </dl>
+    <div class="row">
+      <button class="primary" id="btnLevel">Level now</button>
+      <button id="btnLevelReset">Clear level</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Calibration</h2>
+    <p class="help">Calibration runs automatically. To calibrate the compass, turn the boat through a full circle.
+      When you're happy with a calibration, lock it so it stops changing.</p>
+    <div class="cal" style="margin-top:14px">
+      <div id="cal-compass"></div>
+      <div id="cal-accel"></div>
+    </div>
+  </section>
+
+  <section class="card" id="guideCard">
+    <h2>Accelerometer: six-sides calibration</h2>
+    <p class="help">Optional, and done on the bench before mounting. The factory calibration is usually
+      good enough. The automatic calibration can't do this on a boat, because it needs the IMU to have
+      rested on all six sides. Do it before levelling and before calibrating the compass.</p>
+    <div id="guideIdle" class="row">
+      <button class="primary" id="btnGuide">Start six-sides calibration</button>
+    </div>
+    <div id="guideActive" hidden>
+      <ol class="steps">
+        <li>Rest the Pi with the HAT still on each of its six sides, for about 5 seconds each.
+          The live reading below shows which axis is pointing up.</li>
+        <li>A side turns green once it has been recorded. Finish all six within 10 minutes.</li>
+        <li>The fit runs as soon as there's enough coverage. Lock the result if it looks right.</li>
+      </ol>
+      <div class="faces" id="faces"></div>
+      <p class="help" id="liveFace">–</p>
+      <div class="bars" id="bars" style="margin-top:12px"></div>
+      <div class="result" id="guideResult"></div>
+      <div class="row">
+        <button id="btnGuideRestart">Start again</button>
+        <button id="btnGuideClose">Close</button>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict'
+  const API = '/plugins/signalk-icm20948'
+  const $ = id => document.getElementById(id)
+  let last = null
+  let busy = false
+  let guideOpen = false
+  let prevAccel = null
+
+  function toast (msg) {
+    const t = $('toast')
+    t.textContent = msg
+    t.classList.add('show')
+    clearTimeout(toast.timer)
+    toast.timer = setTimeout(() => t.classList.remove('show'), 2500)
+  }
+
+  function banner (id, text) {
+    const el = $(id)
+    el.textContent = text || ''
+    el.classList.toggle('show', !!text)
+  }
+
+  function fmt (v, digits) {
+    return typeof v === 'number' && isFinite(v) ? v.toFixed(digits) : '–'
+  }
+
+  function age (t) {
+    if (!t) return 'never'
+    const s = Date.now() / 1000 - t
+    if (s < 120) return Math.round(s) + ' s ago'
+    if (s < 7200) return Math.round(s / 60) + ' min ago'
+    if (s < 172800) return Math.round(s / 3600) + ' h ago'
+    return Math.round(s / 86400) + ' days ago'
+  }
+
+  // alignmentQ is [w, x, y, z]; show it as the roll/pitch tilt it removes
+  function tilt (q) {
+    if (!Array.isArray(q) || q.length !== 4) return null
+    const [w, x, y, z] = q
+    const roll = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * 180 / Math.PI
+    const pitch = Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))) * 180 / Math.PI
+    return { roll, pitch, none: Math.abs(w - 1) < 1e-9 }
+  }
+
+  async function post (path, okMsg) {
+    if (busy) return
+    busy = true
+    setButtons()
+    try {
+      const res = await fetch(API + path, { method: 'POST', credentials: 'same-origin' })
+      if (res.status === 401 || res.status === 403) toast('Not authorised: log in to the Admin UI as an admin')
+      else if (!res.ok) {
+        let m = res.statusText
+        try { m = (await res.json()).message || m } catch (e) {}
+        toast('Failed: ' + m)
+      } else toast(okMsg)
+    } catch (e) {
+      toast('Failed: ' + e.message)
+    } finally {
+      busy = false
+      setTimeout(refresh, 300)
+    }
+  }
+
+  function setButtons () {
+    const running = !!(last && last.status && !last.status.error)
+    document.querySelectorAll('button, input').forEach(b => { b.disabled = busy || !running })
+  }
+
+  function calCard (sensor, title, c) {
+    const el = $('cal-' + sensor)
+    const v = (c && c.value) || []
+    const p = Array.isArray(v[0]) ? v[0] : []
+    let rows
+    if (sensor === 'compass') {
+      rows = `<dt>Last fit</dt><dd>${age(c && c.time)}</dd>
+        <dt>Hard-iron offset</dt><dd>${fmt(p[0], 1)}, ${fmt(p[1], 1)}, ${fmt(p[2], 1)} µT</dd>
+        <dt>Field strength</dt><dd>${fmt(c && c.fieldStrength, 1)} µT</dd>
+        <dt>Inclination</dt><dd>${fmt(c && c.inclination, 1)}°</dd>`
+    } else {
+      rows = `<dt>Last fit</dt><dd>${age(c && c.time)}</dd>
+        <dt>Offset</dt><dd>${fmt(p[0], 3)}, ${fmt(p[1], 3)}, ${fmt(p[2], 3)} g</dd>
+        <dt>Scale</dt><dd>${fmt(p[3], 3)}</dd>`
+    }
+    const locked = !!(c && c.locked)
+    const pill = locked ? '<span class="pill warn">locked</span>'
+      : (c && c.time ? '<span class="pill ok">calibrated</span>' : '<span class="pill muted">not yet</span>')
+    // Rebuild only when the content changes, so a click isn't lost mid-render
+    const html = `<h3>${title} ${pill}</h3><dl>${rows}</dl>
+      <div class="log"></div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" data-lock="${sensor}" ${locked ? 'checked' : ''}> Lock</label>
+        <button class="danger" data-reset="${sensor}">Reset</button>
+      </div>`
+    if (el.dataset.html !== html) {
+      el.innerHTML = html
+      el.dataset.html = html
+    }
+    el.querySelector('.log').textContent = (c && c.log) || ''
+  }
+
+  function render () {
+    const s = last && last.status
+    const d = last && last.data
+    if (!s) {
+      $('imuName').textContent = 'Waiting for the IMU process… (is the plugin enabled?)'
+    } else {
+      $('imuName').textContent = (s.imu || 'No IMU detected') +
+        (s.frequency ? ` · ${s.frequency} Hz` : '') +
+        (s.calibrationReady ? '' : ' · calibration process starting')
+    }
+    banner('error', s && s.error)
+    banner('warning', s && s.warning)
+
+    $('heading').textContent = fmt(d && d.heading, 1)
+    $('roll').textContent = fmt(d && d.roll, 1)
+    $('pitch').textContent = fmt(d && d.pitch, 1)
+    $('rot').textContent = fmt(d && d.rateOfTurn, 1)
+    $('meta').textContent = s ? `Heading offset ${fmt(s.headingOffset, 1)}° (set in the plugin config)` : ''
+
+    if (s && s.aligning) $('levelState').textContent = 'levelling… keep the boat still'
+    else {
+      const t = tilt(s && s.alignmentQ)
+      $('levelState').textContent = !t ? '–' : t.none ? 'none (not levelled)'
+        : `roll ${fmt(t.roll, 1)}°, pitch ${fmt(t.pitch, 1)}°`
+    }
+
+    const cal = (s && s.calibration) || {}
+    calCard('compass', 'Compass', cal.compass)
+    calCard('accel', 'Accelerometer', cal.accel)
+    renderGuide(s, d)
+    setButtons()
+  }
+
+  const FACES = ['+z', '-z', '+x', '-x', '+y', '-y']
+  const FACE_NAME = f => f[1].toUpperCase() + (f[0] === '+' ? ' up' : ' down')
+
+  // which axis points up from a live accel reading (g), or null if tilted between sides
+  function faceOf (a) {
+    if (!Array.isArray(a)) return null
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(a[i]) > 0.8) return (a[i] > 0 ? '+' : '-') + 'xyz'[i]
+    }
+    return null
+  }
+
+  function renderGuide (s, d) {
+    $('guideIdle').hidden = guideOpen
+    $('guideActive').hidden = !guideOpen
+    if (!guideOpen) return
+    const p = (s && s.accelProgress) || { faces: {}, range: [0, 0, 0], spread: 0, minRange: 1.2, minSpread: 4.5, points: 0 }
+    const a = d && d.accel
+    const now = faceOf(a)
+    const steady = prevAccel && Array.isArray(a) &&
+      Math.hypot(a[0] - prevAccel[0], a[1] - prevAccel[1], a[2] - prevAccel[2]) < 0.03
+    prevAccel = a
+
+    $('faces').innerHTML = FACES.map(f => {
+      const done = !!(p.faces && p.faces[f])
+      return `<div class="face${done ? ' done' : ''}${f === now ? ' now' : ''}">
+        <div class="axis">${FACE_NAME(f)}</div><div class="state">${done ? 'recorded' : f === now ? 'hold still…' : 'to do'}</div></div>`
+    }).join('')
+
+    $('liveFace').textContent = !Array.isArray(a) ? 'No live accelerometer reading.'
+      : `Now: ${now ? FACE_NAME(now) : 'between sides'}, ${steady ? 'steady' : 'moving'} ` +
+        `(x ${fmt(a[0], 2)}, y ${fmt(a[1], 2)}, z ${fmt(a[2], 2)} g)`
+
+    const bar = (label, v, need, max) => {
+      const met = v >= need
+      return `<span>${label}</span><div class="bar${met ? ' met' : ''}"><div style="width:${Math.min(100, 100 * v / max)}%"></div></div>
+        <span>${fmt(v, 2)} / ${need} g</span>`
+    }
+    const r = p.range || [0, 0, 0]
+    $('bars').innerHTML = bar('X range', r[0], p.minRange, 2) + bar('Y range', r[1], p.minRange, 2) +
+      bar('Z range', r[2], p.minRange, 2) + bar('Total', p.spread || 0, p.minSpread, 6)
+
+    const el = $('guideResult')
+    const res = p.result
+    const locked = !!(s && s.calibration && s.calibration.accel && s.calibration.accel.locked)
+    let cls = ''
+    let html
+    if (res && res.status === 'fitted') {
+      const f = res.fit[0]
+      cls = locked ? 'warn' : 'ok'
+      html = locked
+        ? 'A new fit was found, but the accelerometer calibration is <b>locked</b>, so it was not applied. Unlock it and start again.'
+        : `<b>Calibrated.</b> Offset ${fmt(f[0], 3)}, ${fmt(f[1], 3)}, ${fmt(f[2], 3)} g, scale ${fmt(f[3], 3)}. ` +
+          'If that looks right, switch on <b>Lock</b> for the accelerometer above.'
+    } else if (res && res.status === 'unchanged') {
+      cls = 'ok'
+      const f = res.fit[0]
+      html = `<b>Done.</b> The fit (offset ${fmt(f[0], 3)}, ${fmt(f[1], 3)}, ${fmt(f[2], 3)} g, scale ${fmt(f[3], 3)}) ` +
+        `agrees with the current calibration within ${fmt(res.change, 3)} g, so nothing needed changing.`
+    } else if (res && res.status === 'failed') {
+      cls = 'bad'
+      html = 'The fit failed: the readings didn\'t form a consistent sphere. Press <b>Start again</b> and keep the unit still on each side.'
+    } else if (p.ready) {
+      html = 'Enough sides recorded. Fitting…'
+    } else {
+      const left = FACES.filter(f => !(p.faces && p.faces[f])).length
+      html = left ? `${left} side${left > 1 ? 's' : ''} to go.` : 'All sides seen. Hold each one a little longer until the range bars fill.'
+    }
+    if (locked && !(res && res.status === 'fitted')) {
+      cls = cls || 'warn'
+      html += ' <b>Note:</b> the accelerometer calibration is locked, so a new fit won\'t be applied. Unlock it first.'
+    }
+    el.className = 'result ' + cls
+    el.innerHTML = html
+  }
+
+  async function refresh () {
+    try {
+      const res = await fetch(API + '/status', { credentials: 'same-origin' })
+      if (res.status === 401 || res.status === 403) {
+        last = null
+        render()
+        banner('error', 'Not authorised: log in to the SignalK Admin UI first.')
+        return
+      }
+      if (!res.ok) throw new Error(res.status === 404 ? 'plugin not running (enable it in Server → Plugin Config)' : res.statusText)
+      last = await res.json()
+      render()
+    } catch (e) {
+      last = null
+      render()
+      banner('error', 'Cannot reach the plugin: ' + e.message)
+    }
+  }
+
+  function startGuide () {
+    guideOpen = true
+    prevAccel = null
+    post('/calibration/accel-guide', 'Six-sides calibration started')
+  }
+  $('btnGuide').addEventListener('click', startGuide)
+  $('btnGuideRestart').addEventListener('click', startGuide)
+  $('btnGuideClose').addEventListener('click', () => { guideOpen = false; render() })
+
+  $('btnLevel').addEventListener('click', () => {
+    if (confirm('Level now? The boat should be sitting level and still.')) post('/level', 'Levelling started')
+  })
+  $('btnLevelReset').addEventListener('click', () => {
+    if (confirm('Clear the mounting correction?')) post('/level/reset', 'Level cleared')
+  })
+  document.addEventListener('click', e => {
+    const s = e.target.dataset && e.target.dataset.reset
+    if (s && confirm(`Reset the ${s === 'accel' ? 'accelerometer' : 'compass'} calibration? It will relearn from scratch.`)) {
+      post('/calibration/reset?sensor=' + s, 'Calibration reset')
+    }
+  })
+  document.addEventListener('change', e => {
+    const s = e.target.dataset && e.target.dataset.lock
+    if (s) post(`/calibration/lock?sensor=${s}&locked=${e.target.checked}`, e.target.checked ? 'Calibration locked' : 'Calibration unlocked')
+  })
+
+  refresh()
+  setInterval(refresh, 1000)
+})()
+</script>
+</body>
+</html>

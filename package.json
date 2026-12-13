@@ -1,0 +1,38 @@
+{
+  "name": "signalk-icm20948",
+  "version": "0.1.0",
+  "description": "SignalK plugin: heading, attitude and rate of turn from an ICM-20948 IMU (MacArthur HAT) using pypilot's IMU processing and automatic calibration",
+  "main": "index.js",
+  "keywords": [
+    "signalk-node-server-plugin",
+    "signalk-webapp",
+    "signalk-category-instruments",
+    "imu",
+    "icm20948",
+    "compass",
+    "pypilot"
+  ],
+  "signalk-plugin-enabled-by-default": false,
+  "license": "GPL-3.0-or-later",
+  "author": "Ron Hodgson",
+  "contributors": [
+    "Sean D'Epagnier (pypilot IMU code)"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "index.js",
+    "public/",
+    "python/icm_imu/*.py",
+    "python/requirements.txt",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/ && ${PYTHON:-python3} -m pytest -q python/tests"
+  },
+  "signalk": {
+    "displayName": "ICM-20948 IMU",
+    "appIcon": "./icon.svg"
+  }
+}
