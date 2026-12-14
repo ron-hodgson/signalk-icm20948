@@ -191,6 +191,7 @@ module.exports = function (app) {
     let s = `${msg.imu} ${msg.frequency} Hz, compass cal ${age(compass.time)}${compass.locked ? ' (locked)' : ''}`
     if (msg.aligning) s += ', levelling'
     if (msg.warning) s += `, ${msg.warning}`
+    if (msg.lastReset) s += `, ${msg.resets} sensor reset${msg.resets === 1 ? '' : 's'} (last: ${msg.lastReset.reason}, ${age(msg.lastReset.time)})`
     app.setPluginStatus(s)
   }
 

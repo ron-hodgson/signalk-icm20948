@@ -90,6 +90,14 @@ class Service:
                 self.send({'type': 'status', 'error': 'RTIMU (RTIMULib2) python module not installed'})
                 raise
 
+        # Fork the calibration worker before RTIMULib opens /dev/i2c-N, so the
+        # worker doesn't inherit (and hold) the I2C file descriptor.
+        self.cal = None
+        if self.cfg['autoCalibrate']:
+            self.cal = Calibration()
+            self.cal.send('current', dict(self.state.data['calibration']))
+            self.cal.send('alignment', self.state.data['alignmentQ'])
+
         self.driver = ImuDriver(rtimu_module, i2c_bus=int(self.cfg['i2cBus']))
         self.driver.rate = self.cfg['imuRate']
         self.driver.set_gyrobias(self.state.data['gyrobias'])
@@ -98,12 +106,6 @@ class Service:
 
         self.orientation = BoatOrientation(self.state.data['alignmentQ'], self.cfg['headingOffset'],
                                            self.cfg['headingLowpass'], self.cfg['headingRateLowpass'])
-
-        self.cal = None
-        if self.cfg['autoCalibrate']:
-            self.cal = Calibration()
-            self.cal.send('current', dict(self.state.data['calibration']))
-            self.cal.send('alignment', self.state.data['alignmentQ'])
 
         self.cal_warnings = ''
         self.cal_log = {'accel': '', 'compass': ''}
@@ -220,6 +222,10 @@ class Service:
             'type': 'status',
             'imu': self.driver.name,
             'error': self.driver.error,
+            'lockedUp': self.driver.locked_up,
+            'resets': self.driver.resets,
+            'lastReset': ({'reason': self.driver.reset_reason, 'time': self.driver.reset_time}
+                          if self.driver.resets else None),
             'warning': warning,
             'frequency': round(self.frequency, 1),
             'calibrationReady': bool(self.cal and self.cal.ready),

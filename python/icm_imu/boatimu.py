@@ -22,8 +22,18 @@ def log(*args):
 
 
 class ImuDriver:
+    # Resetting the ICM-20948 (soft reset + re-setup of its internal compass link) is the
+    # most likely way to hang the chip, after which it ignores I2C until power is removed.
+    # pypilot resets on the first bad read or compass sample; require a few in a row.
+    READ_FAIL_LIMIT = 5        # consecutive IMURead failures before a reset
+    COMPASS_RANGE_LIMIT = 3    # consecutive out-of-range compass samples before a reset
+    DETECT_INTERVAL = 1        # s between detection attempts
+    LOCKUP_AFTER = 10          # s without an answer (after it had worked) = hung chip
+    LOCKUP_DETECT_INTERVAL = 30  # s between detection attempts once considered hung
+
     def __init__(self, rtimu_module, i2c_bus=1, settings_name='RTIMULib'):
         self.RTIMU = rtimu_module
+        self.i2c_bus = i2c_bus
         s = rtimu_module.Settings(settings_name)  # writes <settings_name>.ini in cwd
         s.FusionType = 1  # RTQF
         s.I2CBus = i2c_bus
@@ -54,34 +64,77 @@ class ImuDriver:
         self.name = None
         self.error = 'No IMU'
         self.imu_detect_time = 0
+        self.detected_once = False   # the chip has answered at least once
+        self.lost_since = None       # monotonic time it stopped answering, after it had worked
+        self.locked_up = False
+        self.read_failures = 0
+        self.compass_out_of_range = 0
+        self.reset_reason = None     # why the last reset happened (shown in status)
+        self.reset_time = None       # wall clock time of the last reset
+        self.resets = 0
         self.compass_calibration_updated = False
         self.lastdata = False
         self.rate = 20
         self.init()
 
     # --- detection --------------------------------------------------------
+    def reset(self, reason):
+        """Re-detect and re-initialize the sensor, remembering why."""
+        log('resetting IMU:', reason)
+        self.reset_reason = reason
+        self.reset_time = time.time()
+        self.resets += 1
+        self.read_failures = 0
+        self.compass_out_of_range = 0
+        self.imu_detect_time = 0  # try straight away
+        self.init()
+
+    def not_responding(self, t0, what):
+        """Detection or init failed.  Distinguish 'never found' from 'stopped answering'."""
+        self.name = None
+        self.s.IMUType = 0
+        if not self.detected_once:
+            self.error = 'No IMU' if what == 'detect' else 'IMU Failed'
+            return
+        if self.lost_since is None:
+            self.lost_since = t0
+            log('ERROR: IMU stopped responding (%s failed), retrying' % what, t0)
+        if t0 - self.lost_since >= self.LOCKUP_AFTER:
+            if not self.locked_up:
+                log('ERROR: IMU has not answered for %ds; it is probably hung and needs '
+                    'its power removed' % self.LOCKUP_AFTER)
+            self.locked_up = True
+            self.error = ('IMU stopped responding on I2C bus %d - fully power-cycle the Pi '
+                          '(unplug power) to recover' % self.i2c_bus)
+        else:
+            self.error = 'IMU not responding, retrying'
+
     def init(self):
         t0 = time.monotonic()
         self.s.IMUType = 0  # always autodetect
-        if t0 - self.imu_detect_time < 1:  # avoid detecting too often
+        interval = self.LOCKUP_DETECT_INTERVAL if self.locked_up else self.DETECT_INTERVAL
+        if t0 - self.imu_detect_time < interval:  # avoid detecting too often
             return
         self.imu_detect_time = t0
 
         rtimu = self.RTIMU.RTIMU(self.s)
         if rtimu.IMUName() == 'Null IMU':
-            if self.rtimu:
-                log('ERROR: No IMU Detected', t0)
-            self.error = 'No IMU'
-            self.name = None
-            self.s.IMUType = 0
+            self.not_responding(t0, 'detect')
             return
 
         log('IMU Name: ' + rtimu.IMUName())
         if not rtimu.IMUInit():
             log('ERROR: IMU Init Failed, no inertial data available', t0)
-            self.error = 'IMU Failed'
-            self.s.IMUType = 0
+            self.not_responding(t0, 'init')
             return
+
+        if self.lost_since is not None:
+            log('IMU responding again after %.0fs' % (t0 - self.lost_since))
+        self.detected_once = True
+        self.lost_since = None
+        self.locked_up = False
+        self.read_failures = 0
+        self.compass_out_of_range = 0
 
         rtimu.setSlerpPower(.01)
         rtimu.setGyroEnable(True)
@@ -127,9 +180,12 @@ class ImuDriver:
             self.init()
             return False
         if not self.rtimu.IMURead():
-            log('failed to read IMU!', t0)
-            self.init()
+            self.read_failures += 1
+            log('failed to read IMU! (%d in a row)' % self.read_failures, t0)
+            if self.read_failures >= self.READ_FAIL_LIMIT:
+                self.reset('%d reads failed in a row' % self.read_failures)
             return False
+        self.read_failures = 0
 
         data = self.rtimu.getIMUData()
         data['timestamp'] = t0
@@ -140,7 +196,7 @@ class ImuDriver:
         return data
 
     def check_health(self):
-        """Sanity checks from pypilot IMU.poll; reinitializes the sensor on bad data."""
+        """Sanity checks from pypilot IMU.poll; resets the sensor on persistently bad data."""
         if not self.lastdata:
             return
         accel, gyro, compass = self.lastdata
@@ -162,12 +218,17 @@ class ImuDriver:
         d = .05 / self.rate
         for i in range(3):
             self.avggyro[i] = (1 - d) * self.avggyro[i] + d * gyro[i]
+        # (the averaged gyro already filters out single bad samples)
         if vector.norm(self.avggyro) > .8:  # 55 degrees/s
-            log('too high standing gyro bias, resetting sensors', gyro, self.avggyro)
-            self.init()
+            log('too high standing gyro bias', gyro, self.avggyro)
+            self.reset('gyro bias too high (%.0f deg/s)' % math.degrees(vector.norm(self.avggyro)))
         elif any(abs(x) > 1000 for x in compass):
-            log('compass out of range, resetting', compass)
-            self.init()
+            self.compass_out_of_range += 1
+            log('compass out of range (%d in a row)' % self.compass_out_of_range, compass)
+            if self.compass_out_of_range >= self.COMPASS_RANGE_LIMIT:
+                self.reset('compass out of range %d samples in a row' % self.compass_out_of_range)
+        else:
+            self.compass_out_of_range = 0
 
 
 def heading_filter(lp, a, b):

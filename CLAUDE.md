@@ -47,22 +47,28 @@ index.js (SignalK plugin, Node)  --spawn-->  python -u -m icm_imu  (cwd = app.ge
 - `SigmaPoints` uses `time.monotonic()` to choose which points to replace, so calibration fits aren't bit-for-bit deterministic.
 - `heading_offset` is *added* to the sensor heading. The default is 0; pypilot's default is 90 because of how its own HAT is mounted.
 - Only one process can drive the IMU. On the Pi, pypilot (for example under OpenPlotter) must not be using the HAT's IMU at the same time.
-- Intentional differences from pypilot: the compass `last_sample` is cleared after use (pypilot never cleared it), and the IMU is read in the main loop rather than in a separate realtime process.
+- Intentional differences from pypilot: the compass `last_sample` is cleared after use (pypilot never cleared it), the IMU is read in the main loop rather than in a separate realtime process, and the sensor is only reset after several bad reads or compass samples in a row (`ImuDriver.READ_FAIL_LIMIT`, `COMPASS_RANGE_LIMIT`).
+- **The real chip can hang** (seen on the Pi, 2026-12-13): after running for a while it stopped answering on I2C entirely (`i2cdetect` empty) until the power was removed. `ImuDriver.not_responding()` reports this as `lockedUp` plus a "power-cycle" error after `LOCKUP_AFTER` s, and retries only every `LOCKUP_DETECT_INTERVAL` s. Every reset records `reset_reason`, which status shows as `lastReset`. What triggered that first hang is unknown. The simulator can fake a hang (`ICM_IMU_SIM_HANG_AFTER`, `sim_rtimu.faults`).
+- `Calibration()` must be created *before* `ImuDriver`. The worker is forked, and forking after RTIMULib has opened `/dev/i2c-N` makes the worker hold that descriptor too, so `fuser` shows two processes.
 
 ## Project status (handoff for a restart)
 
 Created 2026-12-11. Git repository (branch `main`) since 2026-12-13, public on GitHub at https://github.com/ron-hodgson/signalk-icm20948 (remote `origin`). Not yet published to npm.
 
 Verified:
-- All 12 Python tests pass in a venv, including the stdin/stdout protocol round trip.
+- The Python tests pass in a venv, including the stdin/stdout protocol round trip.
 - Manual simulated run: heading tracks the turn, `level` saves `alignmentQ`.
 - `npm test` passes on the dev machine (Node v26, 2026-12-11): both plugin tests (deltas, headingTrue, REST routes, lock persistence, missing-python error) and the Python tests. `npm test` runs both halves with `$PYTHON` (default python3).
 - Six-sides guide (2026-12-13): worker unit tests (six faces fit the bias within 0.01 g; boat heel never fits), and an end-to-end run in the dev server with `ICM_IMU_SIM_SIX_SIDES=1` that fitted and saved the simulated bias. The page itself hasn't been clicked through in a browser.
 - Web page in the dev server: it is served and listed under Webapps with its icon, and the routes it calls (level, lock) work when called with curl. The buttons have not yet been clicked in a browser.
 - Real SignalK server (local dev install, simulated IMU): all three paths are published with `$source` signalk-icm20948, and `/status` and `POST /level` respond. The dev setup is in `~/signalk-dev`: run `./start.sh`, which is `npx signalk-server -c config` on port 3000. The plugin is symlinked into `config/node_modules`, so restart the server after code changes. `pythonPath` is `~/signalk-dev/venv/bin/python` (numpy+scipy). Security is not enabled there. Its `.npmrc` sets `install-strategy=shallow`. signalk-server looks for the admin UI at `signalk-server/node_modules/@signalk/server-admin-ui`, and a normal hoisted local install gives "Could not handle admin ui root request".
 
+- Hung-chip handling (2026-12-13): 21 Python tests (`test_driver.py` covers the reset thresholds, lock-up, back-off, recovery and fork order) and 3 Node plugin tests pass.
+
+On real hardware (Pi 5 "signalk-aeolus", MacArthur HAT): the ICM-20948 is detected at 0x68 on bus 1 and the plugin runs. Once, before the lock-up handling existed, the chip hung and needed a power cycle; the trigger was not captured.
+
 **Not yet verified:**
-1. Nothing has run on real hardware: RTIMULib2's ICM-20948 detection on a Pi 5 (I2C bus 1), the sign and axis conventions of real data compared with the simulator, and the real calibration behaviour.
+1. On real hardware: the sign and axis conventions of real data compared with the simulator, the real calibration behaviour, and whether the new reset thresholds stop the chip hanging.
 2. Whether SignalK security requires authentication for the `/plugins/signalk-icm20948/*` REST routes.
 
 Possible next steps:

@@ -102,3 +102,22 @@ test('reports an error and keeps retrying when python is missing', async () => {
   assert.match(app.error, /nonexistent|exited/)
   fs.rmSync(dataDir, { recursive: true, force: true })
 })
+
+test('a hung IMU becomes a plugin error asking for a power cycle', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icm20948-'))
+  const app = fakeApp(dataDir)
+  const plugin = require('..')(app)
+  const saved = process.env.ICM_IMU_SIM_HANG_AFTER
+  process.env.ICM_IMU_SIM_HANG_AFTER = '1' // simulated chip stops answering after 1 s
+  plugin.start({ pythonPath: process.env.PYTHON || 'python3', simulate: true, autoCalibrate: false })
+  try {
+    for (let i = 0; i < 200 && !(app.error && /power-cycle/.test(app.error)); i++) await sleep(100)
+    assert.match(app.error || '', /stopped responding on I2C bus 1 .*power-cycle/)
+  } finally {
+    plugin.stop()
+    if (saved === undefined) delete process.env.ICM_IMU_SIM_HANG_AFTER
+    else process.env.ICM_IMU_SIM_HANG_AFTER = saved
+    await sleep(500)
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})

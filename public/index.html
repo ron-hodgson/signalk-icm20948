@@ -272,7 +272,12 @@
     $('roll').textContent = fmt(d && d.roll, 1)
     $('pitch').textContent = fmt(d && d.pitch, 1)
     $('rot').textContent = fmt(d && d.rateOfTurn, 1)
-    $('meta').textContent = s ? `Heading offset ${fmt(s.headingOffset, 1)}° (set in the plugin config)` : ''
+    let meta = s ? `Heading offset ${fmt(s.headingOffset, 1)}° (set in the plugin config)` : ''
+    if (s && s.lastReset) {
+      const when = s.lastReset.time ? new Date(s.lastReset.time * 1000).toLocaleString() : ''
+      meta += ` · Sensor resets: ${s.resets} (last ${when}: ${s.lastReset.reason})`
+    }
+    $('meta').textContent = meta
 
     if (s && s.aligning) $('levelState').textContent = 'levelling… keep the boat still'
     else {

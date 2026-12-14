@@ -7,6 +7,12 @@
 #
 # With ICM_IMU_SIM_SIX_SIDES=1 it instead rests on each of its six sides in turn
 # (8 s each) with an accelerometer bias, to try the guided six-sides calibration.
+#
+# Fault injection (to exercise the hung-chip handling):
+#   ICM_IMU_SIM_HANG_AFTER=<s>   the chip stops answering <s> seconds after start,
+#                                like the real ICM-20948 lock-up (only a power cycle helps)
+#   faults['hung'] = True        same, from tests
+#   faults['compass_spikes'] = n the next n samples have an out-of-range compass value
 
 import math
 import os
@@ -20,6 +26,16 @@ FIELD = 48.0                          # earth field strength (uT)
 INCLINATION = math.radians(60)        # dip
 ACCEL_BIAS = (.03, -.02, .04)         # g, six-sides mode only
 SIX_SIDES = [(0, 0), (180, 0), (90, 0), (-90, 0), (0, 89), (0, -89)]  # roll, pitch (deg)
+
+_start = time.monotonic()
+_hang_after = os.environ.get('ICM_IMU_SIM_HANG_AFTER')
+faults = {'hung': False, 'compass_spikes': 0}
+
+
+def hung():
+    if _hang_after and time.monotonic() - _start >= float(_hang_after):
+        faults['hung'] = True
+    return faults['hung']
 
 
 def euler2quat(roll, pitch, yaw):
@@ -44,7 +60,7 @@ class RTIMU:
         self.six_sides = os.environ.get('ICM_IMU_SIM_SIX_SIDES') == '1'
 
     def IMUName(self):
-        return 'Simulated ICM20948'
+        return 'Null IMU' if hung() else 'Simulated ICM20948'
 
     def IMUInit(self):
         self.s.IMUType = 99
@@ -57,7 +73,7 @@ class RTIMU:
     def resetFusion(self): pass
 
     def IMURead(self):
-        return True
+        return not hung()
 
     def pose(self, t):
         if self.six_sides:
@@ -81,6 +97,9 @@ class RTIMU:
         field = [FIELD * math.cos(INCLINATION), 0, FIELD * math.sin(INCLINATION)]
         mag = quaternion.rotvecquat(field, conj)
         compass = [m + b + random.gauss(0, .2) for m, b in zip(mag, COMPASS_BIAS)]
+        if faults['compass_spikes'] > 0:
+            faults['compass_spikes'] -= 1
+            compass[0] = 5000.0
         if self.lastq is not None:
             dt = t - self.last_t
             dq = quaternion.multiply(quaternion.conjugate(self.lastq), q)

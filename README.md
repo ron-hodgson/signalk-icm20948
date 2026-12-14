@@ -145,6 +145,25 @@ Differences from pypilot's behaviour:
   This version clears it.
 - The IMU is read in the main loop rather than in its own realtime process. The
   loop only reads, fuses and writes JSON, so a Pi 5 keeps up easily.
+- pypilot resets the sensor on the first failed read or the first out-of-range
+  compass sample. Here it takes 5 failed reads or 3 bad compass samples in a row.
+  Resetting soft-resets the ICM-20948, and that is the most likely way to hang it.
+
+## If the IMU stops responding
+
+The ICM-20948 can lock up so that it no longer answers on I2C; `i2cdetect -y 1`
+then shows nothing at 0x68. Software can't recover it, and a `reboot` doesn't
+either, because the HAT stays powered. When the plugin has had no answer for
+10 s from a chip that was working, it reports *"IMU stopped responding on I2C
+bus 1 - fully power-cycle the Pi (unplug power) to recover"* as the plugin
+error, and from then on it retries only every 30 s.
+
+The plugin status, the web page and `GET .../status` (`resets`, `lastReset`)
+show how many times the sensor has been reset and why the last reset happened.
+If the chip hangs again, note that reason.
+
+To test this without hardware, set `ICM_IMU_SIM_HANG_AFTER=<seconds>` in the
+environment of the SignalK server while running in simulate mode.
 
 ## License
 
