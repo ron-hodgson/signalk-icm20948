@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-SignalK server plugin that reads an **ICM-20948** 9-DOF IMU on a **MacArthur HAT** (Raspberry Pi 5 running SignalK) and publishes `navigation.headingMagnetic`, `navigation.attitude`, `navigation.rateOfTurn` and optionally `navigation.headingTrue`. The IMU processing is extracted from pypilot (local checkout: `/home/ron/Repos/pypilot`, files `pypilot/boatimu.py`, `pypilot/calibration_fit.py`, `pypilot/signalk.py`). License GPL-3.0-or-later because it's derived from pypilot.
+SignalK server plugin that reads an **ICM-20948** 9-DOF IMU on a **MacArthur HAT** (Raspberry Pi 5 running SignalK) and publishes `navigation.headingMagnetic`, `navigation.attitude`, `navigation.rateOfTurn` and optionally `navigation.headingTrue`. The IMU processing is extracted from pypilot (https://github.com/pypilot/pypilot, files `pypilot/boatimu.py`, `pypilot/calibration_fit.py`, `pypilot/signalk.py`). License GPL-3.0-or-later because it's derived from pypilot.
 
 ## Commands
 
@@ -21,7 +21,7 @@ npm test
 PYTHONPATH=python python3 -m icm_imu --simulate
 ```
 
-On the dev machine (Fedora, user `ron`) there's no system numpy/scipy; Node v26 is installed. The Python tests were run from a throwaway venv (`python3 -m venv <dir>; <dir>/bin/pip install numpy scipy pytest`).
+On the dev machine (Fedora, user `ron`) there's no system numpy/scipy; Node v26 is installed. Use the dev server's venv for tests: `PYTHON=$PWD/dev-server/venv/bin/python npm test` (numpy, scipy, pytest). `PYTHON` must be an absolute path, because the plugin starts Python from inside its data directory.
 
 ## Architecture
 
@@ -61,7 +61,7 @@ Verified:
 - `npm test` passes on the dev machine (Node v26, 2026-12-11): both plugin tests (deltas, headingTrue, REST routes, lock persistence, missing-python error) and the Python tests. `npm test` runs both halves with `$PYTHON` (default python3).
 - Six-sides guide (2026-12-13): worker unit tests (six faces fit the bias within 0.01 g; boat heel never fits), and an end-to-end run in the dev server with `ICM_IMU_SIM_SIX_SIDES=1` that fitted and saved the simulated bias. The page itself hasn't been clicked through in a browser.
 - Web page in the dev server: it is served and listed under Webapps with its icon, and the routes it calls (level, lock) work when called with curl. The buttons have not yet been clicked in a browser.
-- Real SignalK server (local dev install, simulated IMU): all three paths are published with `$source` signalk-icm20948, and `/status` and `POST /level` respond. The dev setup is in `~/signalk-dev`: run `./start.sh`, which is `npx signalk-server -c config` on port 3000. The plugin is symlinked into `config/node_modules`, so restart the server after code changes. `pythonPath` is `~/signalk-dev/venv/bin/python` (numpy+scipy). Security is not enabled there. Its `.npmrc` sets `install-strategy=shallow`. signalk-server looks for the admin UI at `signalk-server/node_modules/@signalk/server-admin-ui`, and a normal hoisted local install gives "Could not handle admin ui root request".
+- Real SignalK server (local dev install, simulated IMU): all three paths are published with `$source` signalk-icm20948, and `/status` and `POST /level` respond. The dev setup is in `dev-server/` in this repo. It is git-ignored and not in the npm package. Run `dev-server/start.sh`, which is `npx signalk-server -c config` on port 3000. The plugin is linked into `config/node_modules` as `file:../..`, so restart the server after code changes. `pythonPath` is the absolute path to `dev-server/venv/bin/python`. If the repo moves, update that path and recreate the venv, because venvs contain absolute paths. signalk-server comes from npm (2.38.0), not from a clone. Security is not enabled there. Its `.npmrc` sets `install-strategy=shallow`. signalk-server looks for the admin UI at `signalk-server/node_modules/@signalk/server-admin-ui`, and a normal hoisted local install gives "Could not handle admin ui root request".
 
 - Hung-chip handling (2026-12-13): 21 Python tests (`test_driver.py` covers the reset thresholds, lock-up, back-off, recovery and fork order) and 3 Node plugin tests pass.
 

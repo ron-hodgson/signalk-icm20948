@@ -7,3 +7,5 @@ __pycache__/
 # written at runtime into the working directory when the service is run by hand
 icm20948-state.json
 RTIMULib.ini
+# local SignalK test server (simulated IMU); see CLAUDE.md
+/dev-server/
